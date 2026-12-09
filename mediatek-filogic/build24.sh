@@ -109,6 +109,33 @@ echo "🔄 下载 XboxDownload 加速插件 ipk"
 wget -q https://github.com/Zachery-Liu/luci-app-xboxdownload-openwrt/releases/download/v1.3.5/luci-app-xboxdownload-openwrt_1.3.5-r0_all.ipk -P /home/build/immortalwrt/packages/
 ls -lh /home/build/immortalwrt/packages/*leigod* /home/build/immortalwrt/packages/*uugame* /home/build/immortalwrt/packages/*xboxdownload* 2>/dev/null
 
+# ======== 补丁：雷神面板「安装核心」强制走 nftables 后端 ========
+# 原因：固件含 iptables 命令（openclash 依赖带入），雷神安装脚本会误判为 iptables 后端，
+#       进而强装官方源里不存在的 iptables-mod-tproxy 而失败。注入环境变量强制走 nftables。
+echo "🔧 给雷神 rpcd 注入 FIREWALL_BACKEND=nftables..."
+LEIGOD_IPK=$(ls /home/build/immortalwrt/packages/*leigod*manager*.ipk 2>/dev/null | head -1)
+if [ -n "${LEIGOD_IPK}" ] && [ -f "${LEIGOD_IPK}" ]; then
+    PATCH_DIR=/tmp/leigod_patch
+    rm -rf "${PATCH_DIR}" && mkdir -p "${PATCH_DIR}/data"
+    gzip -dc "${LEIGOD_IPK}" | tar -x -C "${PATCH_DIR}" 2>/dev/null && \
+    gzip -dc "${PATCH_DIR}/data.tar.gz" | tar -x -C "${PATCH_DIR}/data" 2>/dev/null && \
+    [ -f "${PATCH_DIR}/data/usr/libexec/rpcd/leigod" ] && {
+        if ! grep -q 'FIREWALL_BACKEND=nftables' "${PATCH_DIR}/data/usr/libexec/rpcd/leigod"; then
+            sed -i '1a FIREWALL_BACKEND=nftables; export FIREWALL_BACKEND' "${PATCH_DIR}/data/usr/libexec/rpcd/leigod"
+        fi
+        # 把面板依赖清单里不存在的 iptables-mod-tproxy 换成已装的 kmod-ipt-tproxy
+        # （只改清单字符串，不动 case 分支；官方源无 iptables-mod-tproxy，面板点安装必失败）
+        sed -i 's/iptables iptables-mod-tproxy kmod-ipt-tproxy/iptables kmod-ipt-tproxy/g' "${PATCH_DIR}/data/usr/libexec/rpcd/leigod"
+        sed -i 's/iptables iptables-mod-tproxy kmod/iptables kmod/g' "${PATCH_DIR}/data/usr/libexec/rpcd/leigod"
+        (cd "${PATCH_DIR}/data" && tar -czf ../data.tar.gz .)
+        (cd "${PATCH_DIR}" && tar -czf "${LEIGOD_IPK}" ./debian-binary ./control.tar.gz ./data.tar.gz)
+        echo "✅ 雷神 rpcd 补丁完成：面板安装将自动走 nftables 后端"
+    } || echo "⚠️ 雷神补丁失败，将使用原版 ipk（面板安装需手动带 FIREWALL_BACKEND=nftables）"
+    rm -rf "${PATCH_DIR}"
+else
+    echo "⚠️ 未找到雷神 ipk，跳过补丁"
+fi
+
 # ======== 固化正确的 ImmortalWrt 软件源（免刷机后手动改源）========
 mkdir -p /home/build/immortalwrt/files/etc/opkg
 cat > /home/build/immortalwrt/files/etc/opkg/distfeeds.conf <<'EOF'
@@ -120,6 +147,83 @@ src/gz immortalwrt_routing https://mirrors.ustc.edu.cn/immortalwrt/releases/24.1
 src/gz immortalwrt_telephony https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/telephony
 EOF
 echo "✅ 已固化 ImmortalWrt 软件源"
+
+# ======== 固化雷神加速核心（刷机后直接显示已安装，无需点安装）========
+echo "🔄 下载雷神加速核心 bundle（arm64，约4.7MB）"
+mkdir -p /home/build/immortalwrt/files/usr/sbin/leigod
+CORE_BUNDLE=/tmp/acc-bundle-arm64.tar.gz
+wget -q "http://119.3.40.126/router_plugin_new/acc-bundle-arm64.tar.gz" -O "${CORE_BUNDLE}" || \
+wget -q "https://119.3.40.126/router_plugin_new/acc-bundle-arm64.tar.gz" -O "${CORE_BUNDLE}"
+if [ -s "${CORE_BUNDLE}" ]; then
+    tar -xzf "${CORE_BUNDLE}" -C /home/build/immortalwrt/files/usr/sbin/leigod/
+    chmod +x /home/build/immortalwrt/files/usr/sbin/leigod/* 2>/dev/null
+    # xdb 需放到 config_dir(/etc/config)
+    mkdir -p /home/build/immortalwrt/files/etc/config
+    mv -f /home/build/immortalwrt/files/usr/sbin/leigod/ipdatacloud_country.xdb \
+          /home/build/immortalwrt/files/etc/config/ipdatacloud_country.xdb 2>/dev/null
+    # 卸载脚本改名（web 接口固定调用此名）
+    [ -f /home/build/immortalwrt/files/usr/sbin/leigod/uninstall-runtime.sh ] && \
+      mv -f /home/build/immortalwrt/files/usr/sbin/leigod/uninstall-runtime.sh \
+            /home/build/immortalwrt/files/usr/sbin/leigod/leigod_uninstall.sh
+    echo "✅ 雷神核心文件已预置"
+
+    # 首次启动脚本：生成配置 + 部署 init + 启动服务
+    mkdir -p /home/build/immortalwrt/files/etc/uci-defaults
+    cat > /home/build/immortalwrt/files/etc/uci-defaults/98-leigod-core <<'LEIGODEOF'
+#!/bin/sh
+# 雷神核心预装的首次启动初始化（nftables + tproxy，已实测可用）
+SBIN=/usr/sbin/leigod
+CFG=/etc/config
+[ -x "${SBIN}/acc-gw.router.arm64" ] || exit 0
+
+# 1. 生成 accelerator.ini
+cat > "${CFG}/accelerator.ini" <<EOF2
+[base]
+url="https://opapi.xxghh.biz/speed/router/plug/check"
+channel="2"
+appid="nnMobile_d0k3duup"
+heart="https://opapi.xxghh.biz/speed/router/heartbeat"
+base_url="https://opapi.xxghh.biz/speed"
+env_mode=release
+
+[update]
+domain="https://opapi.xxghh.biz/nn-version/version/plug/upgrade"
+EOF2
+
+# 2. 生成 acc_firewall.ini（nftables 后端 + tproxy 模式）
+cat > "${CFG}/acc_firewall.ini" <<EOF2
+[firewall]
+backend=nftables
+mode=tproxy
+tproxy_ip=0.0.0.0
+EOF2
+
+# 3. 生成 acc_version.ini（从二进制读取真实版本）
+ver=$("${SBIN}/acc-gw.router.arm64" -v 2>/dev/null | awk '{print $NF}' | head -n1)
+[ -z "$ver" ] && ver="1.2.1.40"
+cat > "${CFG}/acc_version.ini" <<EOF2
+[version]
+version=${ver}
+EOF2
+
+# 4. 部署 init 脚本并开机自启
+if [ -f "${SBIN}/acc.init" ]; then
+    cp -f "${SBIN}/acc.init" /etc/init.d/acc
+    chmod +x /etc/init.d/acc
+    /etc/init.d/acc enable >/dev/null 2>&1
+fi
+
+# 5. 加载内核模块并启动
+modprobe nft_tproxy 2>/dev/null
+modprobe tun 2>/dev/null
+/etc/init.d/acc start >/dev/null 2>&1
+exit 0
+LEIGODEOF
+    chmod +x /home/build/immortalwrt/files/etc/uci-defaults/98-leigod-core
+    echo "✅ 雷神核心首次启动脚本已写入"
+else
+    echo "⚠️ 雷神核心 bundle 下载失败，核心将保持不预装（可面板点安装）"
+fi
 
 # 构建镜像
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
