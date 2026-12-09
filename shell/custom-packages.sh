@@ -213,3 +213,13 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-upnp-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-xinetd-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-xlnetacc-zh-cn"
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-i18n-zerotier-zh-cn"
+
+# ======== 三个插件：雷神 / UU / XboxDownload ========
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-leigod-manager luci-app-uugamebooster luci-app-xboxdownload-openwrt"
+# ======== 已核对：以下依赖在 ImmortalWrt 24.10.6 官方源中存在，可安全固化 ========
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES libpcap1 ipset kmod-ipt-ipset"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun kmod-ipt-nat kmod-ipt-tproxy"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-compat unshare tcpdump-mini"
+# ======== 说明：iptables / iptables-mod-tproxy / libstdcpp6 标准源中无此包，由 iStore 第三方源提供 ========
+# ======== 切勿加入上面 PACKAGES，否则 make image 报 Cannot find package 而失败 ========
+# ======== libc / ip / nftables 为虚拟包或固件内置（ip-full、nftables-json 提供），无需加入 ========
