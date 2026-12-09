@@ -100,6 +100,26 @@ else
     echo "⚪️ 未选择 luci-app-openclash"
 fi
 
+# ======== 集成第三方游戏加速器插件 ipk ========
+echo "🔄 下载雷神加速器管理插件 ipk"
+wget -q https://github.com/Arlen-Du/luci-app-leigod-manager/releases/download/v1.0.1/luci-app-leigod-manager_1.0.1_all.ipk -P /home/build/immortalwrt/packages/
+echo "🔄 下载 UU 游戏加速器插件 ipk"
+wget -q https://github.com/xiaodoudou/luci-app-uugamebooster/releases/download/v2.6/luci-app-uugamebooster_2.6-1_all.ipk -P /home/build/immortalwrt/packages/
+echo "🔄 下载 XboxDownload 加速插件 ipk"
+wget -q https://github.com/Zachery-Liu/luci-app-xboxdownload-openwrt/releases/download/v1.3.5/luci-app-xboxdownload-openwrt_1.3.5-r0_all.ipk -P /home/build/immortalwrt/packages/
+ls -lh /home/build/immortalwrt/packages/*leigod* /home/build/immortalwrt/packages/*uugame* /home/build/immortalwrt/packages/*xboxdownload* 2>/dev/null
+
+# ======== 固化正确的 ImmortalWrt 软件源（免刷机后手动改源）========
+mkdir -p /home/build/immortalwrt/files/etc/opkg
+cat > /home/build/immortalwrt/files/etc/opkg/distfeeds.conf <<'EOF'
+src/gz immortalwrt_core https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/targets/mediatek/filogic/kmods/6.6.133-1-a8b93917f464536104594f27d870028d
+src/gz immortalwrt_base https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/base
+src/gz immortalwrt_luci https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/luci
+src/gz immortalwrt_packages https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/packages
+src/gz immortalwrt_routing https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/routing
+src/gz immortalwrt_telephony https://mirrors.ustc.edu.cn/immortalwrt/releases/24.10.6/packages/aarch64_cortex-a53/telephony
+EOF
+echo "✅ 已固化 ImmortalWrt 软件源"
 
 # 构建镜像
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Building image with the following packages:"
