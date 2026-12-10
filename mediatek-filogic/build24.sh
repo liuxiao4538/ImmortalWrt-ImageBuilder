@@ -16,6 +16,50 @@ echo "✅ Run files copied to extra-packages:"
 ls -lh /home/build/immortalwrt/extra-packages/*.run
 # 解压并拷贝ipk到packages目录
 sh shell/prepare-packages.sh
+
+# ===== 内置三个第三方游戏插件（ImmortalWrt 官方源不包含）=====
+# 插件均使用作者 Release 的 all 架构 ipk，下载后放入 ImageBuilder 本地 packages/
+# 雷神加速器 1.0.1 / UU 加速器 2.6-1 / Xbox 下载助手 1.3.5-r0
+echo "🔄 正在准备内置第三方游戏插件 ipk..."
+mkdir -p /home/build/immortalwrt/packages
+fetch_plugin_ipk() {
+    ipk_name="$1"
+    ipk_url="$2"
+    ipk_sha="$3"
+    dst="/home/build/immortalwrt/packages/$ipk_name"
+    if [ -f "$dst" ]; then
+        echo "⏭️  已存在，跳过: $ipk_name"
+        return 0
+    fi
+    for mirror in "" "https://gh-proxy.com/" "https://ghfast.top/"; do
+        echo "⬇️  下载 $ipk_name <- ${mirror}${ipk_url}"
+        curl -fsSL --retry 2 --max-time 180 -o "${dst}.tmp" "${mirror}${ipk_url}" || continue
+        actual_sha=$(sha256sum "${dst}.tmp" | cut -d' ' -f1)
+        if [ "$actual_sha" = "$ipk_sha" ]; then
+            mv "${dst}.tmp" "$dst"
+            echo "✅ 校验通过: $ipk_name"
+            return 0
+        fi
+        echo "⚠️  SHA256 不匹配: $ipk_name (期望 $ipk_sha, 实际 $actual_sha)"
+        rm -f "${dst}.tmp"
+    done
+    echo "❌ 无法获取插件 ipk: $ipk_name" >&2
+    return 1
+}
+
+# 雷神加速器：LuCI 菜单 服务 -> 雷神加速器
+fetch_plugin_ipk "luci-app-leigod-manager_1.0.1_all.ipk" \
+  "https://github.com/Arlen-Du/luci-app-leigod-manager/releases/download/v1.0.1/luci-app-leigod-manager_1.0.1_all.ipk" \
+  "9321c2f3023dfdc6149bc88b64cf5218fe76706c945ef093dbdae6201eedc606" || exit 1
+# UU 加速器：LuCI 菜单 服务 -> UU Game Booster（all 架构，ARM 原生运行）
+fetch_plugin_ipk "luci-app-uugamebooster_2.6-1_all.ipk" \
+  "https://github.com/xiaodoudou/luci-app-uugamebooster/releases/download/v2.6/luci-app-uugamebooster_2.6-1_all.ipk" \
+  "1afecc6006482e960813949d6012975200ce5c64d352c762238ef0cf73361a3c" || exit 1
+# Xbox 下载助手：LuCI 菜单 服务 -> Xbox 下载助手
+fetch_plugin_ipk "luci-app-xboxdownload-openwrt_1.3.5-r0_all.ipk" \
+  "https://github.com/Zachery-Liu/luci-app-xboxdownload-openwrt/releases/download/v1.3.5/luci-app-xboxdownload-openwrt_1.3.5-r0_all.ipk" \
+  "4fb907d8aa90da916873255f88f71fd4520bcbf937b5153ca8af933f6805388a" || exit 1
+
 ls -lah /home/build/immortalwrt/packages/
 # 添加架构优先级信息
 sed -i '1i\
