@@ -219,6 +219,6 @@
 # ======== 集成三个第三方插件（雷神 / UU / XboxDownload）========
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-leigod-manager luci-app-uugamebooster luci-app-xboxdownload-openwrt"
 # UU 依赖中官方源可解析的部分（libstdcpp6/iptables 已在 build24.sh 补丁中去除）
-CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun luci-compat kmod-ipt-nat ca-bundle unshare tcpdump-mini ip-full nftables-nojson"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES kmod-tun luci-compat kmod-ipt-nat ca-bundle unshare tcpdump-mini ip-full"
 # 雷神/Xbox 依赖（官方源都有）
 CUSTOM_PACKAGES="$CUSTOM_PACKAGES libpcap1 curl"
